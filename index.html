@@ -1,0 +1,1000 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>CIP 5단계 실시간 센서 시뮬레이터</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;600&family=Noto+Sans+KR:wght@300;400;500;600;700&display=swap" rel="stylesheet"><script src="https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js"></script><script src="https://unpkg.com/lucide@1.43.0/dist/umd/lucide.min.js"></script><style>
+    :root {
+      color-scheme: light;
+
+      /* Page and surfaces (Carbon) */
+      --background: #ffffff;
+      --surface-container-low: #f4f4f4;
+      --surface-container: #f4f4f4;
+      --surface-container-high: #e0e0e0;
+
+      /* Ink */
+      --on-surface: #161616;
+      --on-surface-variant: #525252;
+
+      /* Rules */
+      --outline: #8d8d8d;
+      --outline-variant: #e0e0e0;
+
+      /* Accents */
+      --primary: #0f62fe;
+      --on-primary: #ffffff;
+      --primary-hover: #0353e9;
+      --primary-container: #d0e2ff;
+      --on-primary-container: #161616;
+      --secondary: #6f6f6f;
+      --tertiary: #198038;
+      --tertiary-container: #defbe6;
+      --error: #da1e28;
+      --error-container: #fff1f1;
+      --on-error: #ffffff;
+
+      /* Data series */
+      --data-1: #0f62fe;
+      --data-2: #6929c4;
+      --data-3: #005d5d;
+      --data-4: #9f1853;
+      --data-context: #8d8d8d;
+
+      /* Fonts (Non-Latin Korean setup) */
+      --font-headline: 'Noto Sans KR', 'IBM Plex Sans', sans-serif;
+      --font-body: 'Noto Sans KR', 'IBM Plex Sans', sans-serif;
+      --font-label: 'IBM Plex Mono', 'Noto Sans KR', monospace;
+
+      /* Shape */
+      --rounded: 0.125rem;
+      --rounded-lg: 0.25rem;
+      --rounded-full: 0.75rem;
+
+      /* Style effects */
+      --shadow-1: 0 2px 6px rgb(0 0 0 / 0.1);
+      --shadow-2: 0 4px 12px rgb(0 0 0 / 0.12);
+      --rule: 1px solid var(--outline-variant);
+      --field-rule: 1px solid var(--outline);
+      --indicator: 2px solid var(--primary);
+      --indicator-tertiary: 3px solid var(--tertiary);
+      --indicator-error: 3px solid var(--error);
+      --indicator-warning: 3px solid var(--warning);
+
+      /* Shared Semantic & Focus Tokens */
+      --positive: #198038;
+      --warning: #8a6100;
+      --warning-container: #fcf4d6;
+      --focus: #0f62fe;
+
+      /* Type scale (Narrative) */
+      --display-size: clamp(2.125rem, 1.35rem + 2.8vw, 3.375rem);
+      --headline-size: clamp(1.5rem, 1.15rem + 1.4vw, 2.125rem);
+      --subhead-size: clamp(1.125rem, 1rem + 0.45vw, 1.375rem);
+      --body-size: clamp(1rem, 0.96rem + 0.18vw, 1.0625rem);
+      --label-size: clamp(0.75rem, 0.72rem + 0.12vw, 0.8125rem);
+
+      /* Spacing scale */
+      --space-xs: 0.25rem;
+      --space-sm: 0.5rem;
+      --space-md: 1rem;
+      --space-lg: 1.5rem;
+      --space-xl: 2.5rem;
+      --space-2xl: 4rem;
+      --space-3xl: 6rem;
+
+      /* Motion */
+      --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+      --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+      --dur-micro: 120ms;
+      --dur-short: 220ms;
+      --dur-long: 420ms;
+    }
+
+    /* Base reset */
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      overflow-x: clip;
+      margin: 0;
+      padding: 0;
+      background-color: var(--background);
+      color: var(--on-surface);
+      font-family: var(--font-body);
+      font-size: var(--body-size);
+      line-height: 1.6;
+      word-break: keep-all;
+      overflow-wrap: break-word;
+      scroll-behavior: smooth;
+    }
+    header { position: static !important; }
+
+    button, input, select, textarea {
+      font-family: inherit;
+    }
+
+    .page-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-xl);
+      padding: var(--space-lg) var(--space-lg) var(--space-3xl);
+      max-width: 1200px;
+      margin: 0 auto;
+      overflow: hidden;
+    }
+    .page-grid * { min-width: 0; }
+
+    /* Focus rings */
+    :focus-visible {
+      outline: 2px solid var(--focus);
+      outline-offset: 2px;
+    }
+
+    /* Typography helpers */
+    .mono-label {
+      font-family: var(--font-label);
+      font-size: var(--label-size);
+      color: var(--on-surface-variant);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      display: inline-block;
+    }
+    .ko-label {
+      font-family: var(--font-body);
+      font-size: var(--label-size);
+      font-weight: 600;
+      color: var(--on-surface-variant);
+      letter-spacing: 0;
+      text-transform: none;
+    }
+    .headline-display {
+      font-family: var(--font-headline);
+      font-size: var(--display-size);
+      font-weight: 300;
+      line-height: 1.18;
+      letter-spacing: 0;
+      margin: var(--space-sm) 0 var(--space-md);
+      color: var(--on-surface);
+    }
+    .headline-display strong { font-weight: 700; }
+
+    .section-title {
+      font-family: var(--font-headline);
+      font-size: var(--headline-size);
+      font-weight: 300;
+      line-height: 1.25;
+      margin: var(--space-xs) 0 var(--space-sm);
+      color: var(--on-surface);
+    }
+    .section-title strong { font-weight: 600; }
+
+    .subhead {
+      font-family: var(--font-headline);
+      font-size: var(--subhead-size);
+      font-weight: 600;
+      line-height: 1.35;
+      margin: 0 0 var(--space-sm);
+      color: var(--on-surface);
+    }
+
+    .prose {
+      max-width: 65ch;
+      color: var(--on-surface);
+      margin: 0 0 var(--space-md);
+    }
+    .prose-muted {
+      max-width: 65ch;
+      color: var(--on-surface-variant);
+      margin: 0 0 var(--space-md);
+    }
+
+    /* Carbon flat layers & dividers */
+    .layer {
+      background-color: var(--surface-container);
+      border-radius: 0;
+      padding: var(--space-md);
+    }
+    .layer .layer {
+      background-color: var(--surface-container-high);
+    }
+    .section-block {
+      padding-top: var(--space-xl);
+      border-top: var(--rule);
+    }
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: var(--space-md);
+      border-bottom: var(--rule);
+      padding-bottom: var(--space-md);
+      margin-bottom: var(--space-lg);
+    }
+    .time-badge {
+      font-family: var(--font-label);
+      font-size: var(--label-size);
+      background-color: var(--primary-container);
+      color: var(--on-primary-container);
+      padding: var(--space-xs) var(--space-sm);
+      border-radius: var(--rounded-full);
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    /* Tags */
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-xs);
+      height: 24px;
+      padding: 0 var(--space-sm);
+      border-radius: var(--rounded-full);
+      font-size: var(--label-size);
+      font-weight: 500;
+      background-color: var(--primary-container);
+      color: var(--on-primary-container);
+      white-space: nowrap;
+    }
+    .tag-pass {
+      background-color: var(--tertiary-container);
+      color: var(--tertiary);
+    }
+    .tag-fail {
+      background-color: var(--error-container);
+      color: var(--error);
+    }
+    .tag-warn {
+      background-color: var(--warning-container);
+      color: var(--warning);
+    }
+    .tag-neutral {
+      background-color: var(--surface-container-high);
+      color: var(--on-surface);
+    }
+
+    /* Buttons (Carbon square corners, 44px+ touch targets) */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: var(--space-sm);
+      min-height: 44px;
+      padding: var(--space-sm) var(--space-lg) var(--space-sm) var(--space-md);
+      border-radius: 0;
+      border: 1px solid transparent;
+      font-size: 0.9375rem;
+      font-weight: 500;
+      cursor: pointer;
+      text-decoration: none;
+      transition: background-color var(--dur-micro) var(--ease-out),
+                  color var(--dur-micro) var(--ease-out),
+                  border-color var(--dur-micro) var(--ease-out);
+    }
+    .btn-primary {
+      background-color: var(--primary);
+      color: var(--on-primary);
+    }
+    .btn-primary:hover { background-color: var(--primary-hover); }
+    .btn-secondary {
+      background-color: var(--background);
+      color: var(--primary);
+      border-color: var(--primary);
+    }
+    .btn-secondary:hover { background-color: var(--surface-container); }
+    .btn-ghost {
+      background-color: transparent;
+      color: var(--primary);
+    }
+    .btn-ghost:hover { background-color: var(--surface-container); }
+    .btn-compact {
+      min-height: 44px;
+      padding: var(--space-xs) var(--space-md);
+    }
+    .btn[aria-pressed="true"],
+    .btn.is-active {
+      background-color: var(--primary);
+      color: var(--on-primary);
+      border-color: var(--primary);
+    }
+    .btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    /* Presentation Control Strip */
+    .presenter-bar {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--space-md);
+      align-items: center;
+      background-color: var(--surface-container);
+      padding: var(--space-md);
+      border-bottom: var(--indicator);
+    }
+    .nav-chapters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-sm);
+    }
+    .chapter-link {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-xs);
+      min-height: 44px;
+      padding: var(--space-xs) var(--space-sm);
+      background-color: var(--background);
+      color: var(--on-surface);
+      text-decoration: none;
+      font-size: var(--label-size);
+      border-bottom: 2px solid transparent;
+      transition: background-color var(--dur-micro) var(--ease-out),
+                  border-color var(--dur-micro) var(--ease-out);
+    }
+    .chapter-link:hover {
+      background-color: var(--surface-container-high);
+      border-bottom-color: var(--primary);
+    }
+    .timer-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-sm);
+    }
+    .timer-readout {
+      font-family: var(--font-label);
+      font-size: 1.125rem;
+      font-weight: 500;
+      padding: var(--space-xs) var(--space-sm);
+      background-color: var(--background);
+      border-bottom: var(--rule);
+      min-width: 112px;
+      text-align: center;
+    }
+
+    /* Key figure tiles */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+      gap: var(--space-md);
+    }
+    .kpi-tile {
+      background-color: var(--surface-container);
+      padding: var(--space-md);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-xs);
+    }
+    .kpi-tile.is-primary {
+      border-bottom: var(--indicator);
+    }
+    .kpi-value {
+      font-family: var(--font-label);
+      font-size: clamp(1.5rem, 1.25rem + 0.8vw, 2rem);
+      font-weight: 400;
+      line-height: 1.2;
+      color: var(--on-surface);
+    }
+    .kpi-note {
+      font-size: 0.875rem;
+      color: var(--on-surface-variant);
+    }
+
+    /* Presenter Cue Drawer */
+    .presenter-cue {
+      background-color: var(--surface-container);
+      border-left: 3px solid var(--primary);
+      padding: var(--space-sm) var(--space-md);
+      margin-bottom: var(--space-lg);
+    }
+    .presenter-cue summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.9375rem;
+      color: var(--on-surface);
+      list-style: none;
+      display: flex;
+      align-items: center;
+      gap: var(--space-sm);
+      min-height: 44px;
+    }
+    .presenter-cue summary::-webkit-details-marker { display: none; }
+    .presenter-cue-body {
+      padding-top: var(--space-sm);
+      border-top: var(--rule);
+      color: var(--on-surface-variant);
+      font-size: 0.9375rem;
+      line-height: 1.65;
+    }
+
+    /* Asymmetric 2-col grids */
+    .split-7-5 {
+      display: grid;
+      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+      gap: var(--space-lg);
+      align-items: start;
+    }
+    .split-5-7 {
+      display: grid;
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      gap: var(--space-lg);
+      align-items: start;
+    }
+    .split-8-4 {
+      display: grid;
+      grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+      gap: var(--space-lg);
+      align-items: start;
+    }
+
+    .card-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+      gap: var(--space-md);
+    }
+
+    /* Lists with hairline dividers */
+    .hairline-list > * + * {
+      border-top: var(--rule);
+      padding-top: var(--space-md);
+      margin-top: var(--space-md);
+    }
+
+    /* Notifications */
+    .notice {
+      background-color: var(--surface-container);
+      padding: var(--space-md);
+      display: flex;
+      gap: var(--space-md);
+      align-items: flex-start;
+    }
+    .notice-info { border-left: 3px solid var(--primary); }
+    .notice-pass { border-left: var(--indicator-tertiary); }
+    .notice-fail { border-left: var(--indicator-error); }
+    .notice-warn { border-left: var(--indicator-warning); }
+
+    /* Tables */
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+    }
+    table.carbon-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9375rem;
+      text-align: left;
+    }
+    table.carbon-table thead th {
+      background-color: var(--surface-container-high);
+      color: var(--on-surface);
+      font-weight: 600;
+      font-size: 0.8125rem;
+      padding: var(--space-sm) var(--space-md);
+      border-bottom: var(--rule);
+      white-space: nowrap;
+    }
+    table.carbon-table tbody td {
+      padding: var(--space-sm) var(--space-md);
+      border-bottom: var(--rule);
+      vertical-align: top;
+    }
+    table.carbon-table tbody tr:nth-child(even) {
+      background-color: var(--surface-container);
+    }
+    .num-col {
+      font-family: var(--font-label);
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    /* Tabs (Carbon underline style) */
+    .tab-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-xs);
+      border-bottom: var(--rule);
+      margin-bottom: var(--space-md);
+    }
+    .tab-btn {
+      min-height: 44px;
+      padding: var(--space-sm) var(--space-md);
+      background: transparent;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      color: var(--on-surface-variant);
+      font-weight: 400;
+      font-size: 0.9375rem;
+      cursor: pointer;
+      transition: color var(--dur-micro) var(--ease-out),
+                  background-color var(--dur-micro) var(--ease-out);
+    }
+    .tab-btn:hover {
+      background-color: var(--surface-container);
+      color: var(--on-surface);
+    }
+    .tab-btn.is-active {
+      color: var(--on-surface);
+      font-weight: 600;
+      border-bottom: var(--indicator);
+    }
+
+    /* Process Schematic Nodes */
+    .process-node-btn {
+      cursor: pointer;
+      transition: opacity var(--dur-micro) var(--ease-out);
+    }
+    .process-node-btn:hover { opacity: 0.85; }
+    .process-node-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+      gap: var(--space-sm);
+      margin-bottom: var(--space-md);
+    }
+    .node-selector-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: var(--space-xs);
+      min-height: 44px;
+      padding: var(--space-sm) var(--space-md);
+      background-color: var(--surface-container);
+      border: 0;
+      border-bottom: 2px solid transparent;
+      color: var(--on-surface);
+      cursor: pointer;
+      text-align: left;
+    }
+    .node-selector-btn:hover {
+      background-color: var(--surface-container-high);
+    }
+    .node-selector-btn.is-active {
+      background-color: var(--primary-container);
+      color: var(--on-primary-container);
+      border-bottom: var(--indicator);
+    }
+
+    /* Simulator controls & readouts */
+    .sim-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: var(--space-md);
+      margin-bottom: var(--space-md);
+    }
+    .preset-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-sm);
+    }
+    .scrubber-group {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--space-md);
+      align-items: end;
+      background-color: var(--surface-container);
+      padding: var(--space-md);
+      margin-top: var(--space-md);
+    }
+    .input-group {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-xs);
+    }
+    .input-group label {
+      font-size: var(--label-size);
+      font-weight: 600;
+      color: var(--on-surface-variant);
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--primary);
+      height: 24px;
+      cursor: pointer;
+    }
+    input[type="number"] {
+      height: 40px;
+      padding: 0 var(--space-md);
+      background-color: var(--background);
+      border: 0;
+      border-bottom: var(--field-rule);
+      font-family: var(--font-label);
+      font-size: 1rem;
+      color: var(--on-surface);
+      width: 96px;
+    }
+    .telemetry-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
+      gap: var(--space-sm);
+      margin-bottom: var(--space-md);
+    }
+    .telemetry-cell {
+      background-color: var(--surface-container);
+      padding: var(--space-sm) var(--space-md);
+    }
+    .telemetry-cell .val {
+      font-family: var(--font-label);
+      font-size: 1.5rem;
+      font-weight: 400;
+      color: var(--on-surface);
+    }
+    .chart-box {
+      position: relative;
+      width: 100%;
+      min-height: 360px;
+      height: 380px;
+      background-color: var(--background);
+      padding: var(--space-md) 0;
+    }
+
+    /* Architecture Layer Cards */
+    .arch-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+      gap: var(--space-sm);
+      margin-bottom: var(--space-md);
+    }
+    .arch-btn {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-xs);
+      min-height: 44px;
+      padding: var(--space-md);
+      background-color: var(--surface-container);
+      border: 0;
+      border-bottom: 2px solid transparent;
+      text-align: left;
+      cursor: pointer;
+      color: var(--on-surface);
+    }
+    .arch-btn:hover { background-color: var(--surface-container-high); }
+    .arch-btn.is-active {
+      border-bottom: var(--indicator);
+      background-color: var(--primary-container);
+      color: var(--on-primary-container);
+    }
+    pre.payload-box {
+      background-color: var(--surface-container);
+      color: var(--on-surface);
+      font-family: var(--font-label);
+      font-size: 0.8125rem;
+      line-height: 1.5;
+      padding: var(--space-md);
+      margin: 0;
+      overflow-x: auto;
+      border-left: var(--indicator);
+    }
+
+    /* Container queries for adaptive cards */
+    .card-wrapper { container-type: inline-size; }
+    .sensor-specs {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: var(--space-sm);
+    }
+    @container (min-width: 420px) {
+      .sensor-specs {
+        grid-template-columns: 1fr 1fr;
+      }
+    }
+
+    /* Scroll reveal */
+    .reveal {
+      opacity: 0;
+      transform: translateY(10px);
+      transition: opacity var(--dur-short) var(--ease-out),
+                  transform var(--dur-short) var(--ease-out);
+    }
+    .reveal.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* Mobile breakpoint */
+    @media (max-width: 640px) {
+      .page-grid {
+        padding: var(--space-md);
+        gap: var(--space-lg);
+      }
+      .presenter-bar {
+        grid-template-columns: 1fr;
+      }
+      .split-7-5,
+      .split-5-7,
+      .split-8-4 {
+        grid-template-columns: 1fr;
+      }
+      .scrubber-group {
+        grid-template-columns: 1fr;
+      }
+      .chart-box {
+        min-height: 300px;
+        height: 320px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  
+body{margin:0;padding:24px;background:var(--surface-container-low)}.simulator-shell{max-width:1400px;margin:0 auto}.layer{background:var(--background)}@media(max-width:700px){body{padding:10px}.telemetry-strip{grid-template-columns:1fr 1fr!important}}
+</style></head><body><main class="simulator-shell"><header style="margin:0 0 18px"><span class="mono-label">DAIRY SMART HACCP · INTERACTIVE DEMO</span><h1 style="font-size:clamp(1.35rem,3vw,2rem);margin:8px 0 4px">CIP 실시간 센서 시뮬레이터</h1><p class="prose-muted" style="margin:0">운전 시나리오를 선택하고 재생·시간 탐색으로 5단계 CIP 센서값과 이상 감지를 직접 확인하세요.</p></header>      <div class="layer" style="padding: var(--space-lg); border-top: var(--indicator);">
+        <div class="sim-toolbar">
+          <div>
+            <span class="mono-label">INTERACTIVE CIP 5-STAGE SIMULATOR</span>
+            <h3 class="subhead" style="margin-top:var(--space-xs); margin-bottom:0;">
+              CIP 5단계 실시간 센서 파형 및 이상 감지 시뮬레이터
+            </h3>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:var(--space-sm);">
+            <button type="button" class="btn btn-primary btn-compact" id="sim-play-btn" onclick="toggleSimPlay()">
+              <i data-lucide="play" aria-hidden="true"></i>
+              <span>시뮬레이션 재생</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Scenario Preset Buttons -->
+        <div style="margin-bottom:var(--space-md);">
+          <span class="ko-label" style="display:block; margin-bottom:var(--space-xs);">운전 시나리오 프리셋 선택 (이상 발생 시 Part 5 전자일지와 자동 연동)</span>
+          <div class="preset-group" role="group" aria-label="CIP 시뮬레이션 시나리오 선택">
+            <button type="button" class="btn btn-secondary btn-compact is-active" id="preset-normal" onclick="setSimScenario('normal')">
+              정상 CIP 운전 (적합)
+            </button>
+            <button type="button" class="btn btn-secondary btn-compact" id="preset-low-conc" onclick="setSimScenario('low_conc')">
+              이상 ① NaOH 농도 미달
+            </button>
+            <button type="button" class="btn btn-secondary btn-compact" id="preset-low-flow" onclick="setSimScenario('low_flow')">
+              이상 ② 순환 유속 저하
+            </button>
+            <button type="button" class="btn btn-secondary btn-compact" id="preset-residual" onclick="setSimScenario('residual')">
+              이상 ③ 최종수세 세제 잔류
+            </button>
+          </div>
+        </div>
+
+        <!-- Live Telemetry Strip -->
+        <div class="telemetry-strip" aria-live="polite">
+          <div class="telemetry-cell" style="background-color:var(--background);">
+            <span class="ko-label">현재 공정 단계 (<span id="sim-min-label">12분 / 35분</span>)</span>
+            <div class="val" id="sim-stage-name" style="font-size:1.125rem; font-weight:600; font-family:var(--font-body); margin-top:var(--space-xs);">2단계: 알칼리 세정 (NaOH)</div>
+          </div>
+          <div class="telemetry-cell" style="background-color:var(--background); border-bottom: 2px solid var(--data-3);">
+            <span class="ko-label">초음파 유속 / 유량</span>
+            <div class="val" id="sim-flow-val">1.82 m/s</div>
+          </div>
+          <div class="telemetry-cell" style="background-color:var(--background); border-bottom: 2px solid var(--data-1);">
+            <span class="ko-label">전기전도도 (보상값)</span>
+            <div class="val" id="sim-cond-val">54.2 mS/cm</div>
+          </div>
+          <div class="telemetry-cell" style="background-color:var(--background); border-bottom: 2px solid var(--data-2);">
+            <span class="ko-label">배관 회수 온도</span>
+            <div class="val" id="sim-temp-val">71.4 ℃</div>
+          </div>
+          <div class="telemetry-cell" style="background-color:var(--background);" id="sim-status-box">
+            <span class="ko-label">실시간 판정 / 환산 pH</span>
+            <div style="margin-top:var(--space-xs); display:flex; align-items:center; gap:var(--space-sm);">
+              <span class="tag tag-pass" id="sim-status-tag">적합 (PASS)</span>
+              <span style="font-family:var(--font-label); font-size:0.875rem;" id="sim-ph-val">pH 12.8</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Status Alert Strip -->
+        <div class="notice notice-pass" id="sim-alert-box" style="background-color:var(--background); margin-bottom:var(--space-md);">
+          <i data-lucide="check-circle-2" aria-hidden="true"></i>
+          <div>
+            <strong id="sim-alert-title">정상 구간 운전 중</strong>
+            <div id="sim-alert-desc" style="font-size:0.9375rem; color:var(--on-surface-variant);">
+              NaOH 농도(50~60 mS/cm), 온도(65~75℃), 유속(≥1.5 m/s)이 모두 목표 범위 내에서 유지되고 있습니다.
+            </div>
+          </div>
+        </div>
+
+        <!-- Chart Container (explicit height) -->
+        <div class="chart-box">
+          <canvas id="cipChart" aria-label="CIP 5단계 유속 전기전도도 온도 추이 차트"></canvas>
+        </div>
+
+        <!-- Time Scrubber & Quick Stage Jump -->
+        <div class="scrubber-group" style="background-color:var(--background);">
+          <div class="input-group">
+            <label for="sim-time-slider">시뮬레이션 경과 시간 탐색 (0–35분)</label>
+            <input type="range" id="sim-time-slider" min="0" max="35" step="1" value="12" oninput="syncSimFromSlider(this.value)">
+          </div>
+          <div class="input-group">
+            <label for="sim-time-num">분(min)</label>
+            <input type="number" id="sim-time-num" min="0" max="35" step="1" value="12" oninput="syncSimFromNumber(this.value)">
+          </div>
+        </div>
+
+        <div style="display:flex; flex-wrap:wrap; gap:var(--space-xs); margin-top:var(--space-sm);">
+          <button type="button" class="btn btn-ghost btn-compact" onclick="jumpSimMinute(2)">1. 예비수세 (0–5m)</button>
+          <button type="button" class="btn btn-ghost btn-compact" onclick="jumpSimMinute(12)">2. 알칼리 NaOH (5–17m)</button>
+          <button type="button" class="btn btn-ghost btn-compact" onclick="jumpSimMinute(19)">3. 중간수세 (17–21m)</button>
+          <button type="button" class="btn btn-ghost btn-compact" onclick="jumpSimMinute(25)">4. 산 HNO₃/H₃PO₄ (21–28m)</button>
+          <button type="button" class="btn btn-ghost btn-compact" onclick="jumpSimMinute(33)">5. 최종수세·잔류검증 (28–35m)</button>
+        </div>
+      </div>
+    </section></main><script>    function cssVar(name) {
+      return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+    }
+
+    // 1. Presentation 10-Minute Timer & Cue Controls
+    let timerSeconds = 0;
+    let timerInterval = null;
+    let allCuesOpen = false;
+
+    function formatTimer(sec) {
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${m}:${s} / 10:00`;
+    }
+
+    function togglePresentationTimer() {
+      const btn = document.getElementById('timer-toggle-btn');
+      const display = document.getElementById('timer-display');
+      if (!btn || !display) return;
+
+      if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+        btn.innerHTML = `<i data-lucide="play" aria-hidden="true"></i><span>타이머 재개</span>`;
+        if (window.lucide) lucide.createIcons();
+      } else {
+        btn.innerHTML = `<i data-lucide="pause" aria-hidden="true"></i><span>일시정지</span>`;
+        if (window.lucide) lucide.createIcons();
+        timerInterval = setInterval(function() {
+          timerSeconds += 1;
+          display.textContent = formatTimer(timerSeconds);
+          if (timerSeconds >= 600) {
+            display.style.color = cssVar('--error');
+          }
+        }, 1000);
+      }
+    }
+
+    function resetPresentationTimer() {
+      if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+      }
+      timerSeconds = 0;
+      const display = document.getElementById('timer-display');
+      const btn = document.getElementById('timer-toggle-btn');
+      if (display) {
+        display.textContent = `00:00 / 10:00`;
+        display.style.color = cssVar('--on-surface');
+      }
+      if (btn) {
+        btn.innerHTML = `<i data-lucide="play" aria-hidden="true"></i><span>타이머 시작</span>`;
+        if (window.lucide) lucide.createIcons();
+      }
+    }
+
+    function toggleAllCues() {
+      allCuesOpen = !allCuesOpen;
+      const cues = document.querySelectorAll('.presenter-cue');
+      cues.forEach(function(el) {
+        el.open = allCuesOpen;
+      });
+      const btn = document.getElementById('toggle-cues-btn');
+      if (btn) {
+        btn.textContent = allCuesOpen ? `발표 대본 전체 접기` : `발표 대본 전체 열기`;
+      }
+    }
+
+    // 2. Part 1 As-Is vs To-Be Tab Switch
+    function switchGapTab(mode) {
+      const asisPanel = document.getElementById('gap-panel-asis');
+      const tobePanel = document.getElementById('gap-panel-tobe');
+      const asisBtn = document.getElementById('tab-asis');
+      const tobeBtn = document.getElementById('tab-tobe');
+      if (!asisPanel || !tobePanel || !asisBtn || !tobeBtn) return;
+
+      if (mode === 'asis') {
+        asisPanel.style.display = 'block';
+        tobePanel.style.display = 'none';
+        asisBtn.classList.add('is-active');
+        tobeBtn.classList.remove('is-active');
+      } else {
+        asisPanel.style.display = 'none';
+        tobePanel.style.display = 'block';
+        tobeBtn.classList.add('is-active');
+        asisBtn.classList.remove('is-active');
+      }
+    }
+
+    // 3. Part 2 Process Node Selector
+    const PROCESS_NODES = {
+      storage: {
+        code: `NODE 01 · CP (일반관리점)`,
+        zone: `준청결구역`,
+        title: `저유조 및 수유라인 (Raw Milk Tank)`,
+        desc: `집유된 원유를 7℃ 이하로 보관하는 초기 공정 설비로, 지방·단백질 잔존물 제거 및 수유라인 세척제 잔류 검증이 핵심입니다.`,
+        hazard: `B(생물학적): 원유탱크 온도관리 미흡 시 병원성 미생물 증식 / C(화학적): 수유라인 CIP 종료 후 세척제 잔류`,
+        sensorMap: `기존: 수유라인 CIP 종료 후 pH paper(6~8) 확인 → 개선: 회수단 전기전도도(≤0.5 mS/cm) 연속 감시 및 스프레이볼 유량(≥60 L/min) 확인`,
+        criteria: `유속 ≥ 1.5 m/s · 알칼리 65℃ · 최종수세 ≤ 0.5 mS/cm (120초)`
+      },
+      homo: {
+        code: `NODE 02 · 예열·여과 후 공정`,
+        zone: `준청결구역`,
+        title: `고압 균질기 (Homogenizer)`,
+        desc: `지방구의 균질화를 수행하는 고압 설비로, 피스톤·밸브 틈새에 미세 우유 잔류물이 끼기 쉬워 고압·고유속 순환 검증이 필수입니다.`,
+        hazard: `B(생물학적): CIP 관리 소홀로 인한 살모넬라·리스테리아 오염 / C(화학적): CIP 약제 잔류 / P(물리적): 마모 파손 이물`,
+        sensorMap: `기존: 분해 육안점검 + pH paper 확인 → 개선: 균질기 바이패스 루프 유량(≥1.6 m/s) 실시간 감지 및 세제 잔류 자동 판정`,
+        criteria: `유속 ≥ 1.6 m/s · 알칼리 70℃ · 전도도 50~60 mS/cm`
+      },
+      pasteurizer: {
+        code: `NODE 03 · CCP-1B (중요관리점)`,
+        zone: `준청결구역`,
+        title: `살균기 (Pasteurizer · 65~75℃ 25분)`,
+        desc: `병원성 미생물을 사멸시키는 핵심 CCP 공정으로, 가열판 표면에 유석(Milkstone)이 형성되므로 알칼리·산 교차 CIP 검증이 가장 중요합니다.`,
+        hazard: `B(생물학적): 부적절한 살균온도에 의한 병원성 미생물 잔존 / 열교환판 유석 축적 시 열전달 효율 저하`,
+        sensorMap: `기존: 살균온도(65~75℃)만 자동기록, CIP는 수기 기입 → 개선: NaOH(유단백 제거) + HNO₃/H₃PO₄(유석 제거) 농도·온도·유속 전 주기 자동 로깅`,
+        criteria: `알칼리 70~75℃ (50~60 mS/cm) · 산 55~65℃ (30~38 mS/cm)`
+      },
+      cooler: {
+        code: `NODE 04 · 살균 직후 공정`,
+        zone: `준청결구역`,
+        title: `냉각기 (Cooler · 4℃ 이하)`,
+        desc: `살균 완료된 우유를 4℃로 30분간 급속 냉각하는 공정으로, 플레이트 핀홀 및 가스켓 노화에 따른 2차 오염을 방어해야 합니다.`,
+        hazard: `B(생물학적): 냉각 불충분 및 냉각수 혼입에 의한 미생물 오염·증식`,
+        sensorMap: `기존: 냉각온도 수기점검 + 일반 CIP 체크 → 개선: CIP 마지막 열수 살균(85℃) 및 최종 냉각수세 전도도 프로파일 자동 비교`,
+        criteria: `유속 ≥ 1.5 m/s · 열수 살균 ≥ 85℃ (10분) · 잔류 ≤ 0.5 mS/cm`
+      },
+      filler: {
+        code: `NODE 05 · 청결구역 (최종 포장 전)`,
+        zone: `청결구역`,
+        title: `충전기 (Filler · 200/500/1000ml)`,
+        desc: `완제품이 유리병에 직접 충진되는 최고 청결 등급 구역(낙하균 10 CFU 이하)으로, 세제 잔류나 미생물 오염 시 즉시 회수·폐기 사유가 됩니다.`,
+        hazard: `B(생물학적): 충진기 노즐 미생물 오염 / C(화학적): 충진기 CIP 후 세척 미흡으로 인한 세척제 잔류 / P: 볼트 등 이물`,
+        sensorMap: `기존: 충진기 CIP 종료 후 pH paper(6~8) 검사 → 개선: 충진기 드레인/리턴라인 전도도 ≤ 0.45 mS/cm 도달 시에만 다음 배치 가동 허가(인터록)`,
+        criteria: `최종수세 ≤ 0.45 mS/cm · 유속 ≥ 1.5 m/s · 청결구역 인터록 연동`
+      }
+    };
+
+    function selectProcessNode(nodeKey) {
+      const data = PROCESS_NODES[nodeKey];
+      if (!data) return;
+
+      const keys = Object.keys(PROCESS_NODES);
+      keys.forEach(function(k) {
+        const btn = document.getElementById(`node-btn-${k}`);
+        if (btn) {
+          btn.classList.toggle('is-active', k === nodeKey);
+        }
+        const svgGroup = document.getElementById(`svg-node-${k}`);
+        if (svgGroup) {
+          const rect = svgGroup.querySelector('rect');
+          const texts = svgGroup.querySelectorAll('text');
+          if (rect) {
+            rect.setAttribute('stroke', k === nodeKey ? cssVar('--primary') : cssVar('--outline'));
+            rect.setAttribute('stroke-width', k === nodeKey ? '2.5' : '1.5');
+          }
+          if (texts.length >= 3) {
+            const labelMap = { storage: `[01]`, homo: `[02]`, pasteurizer: `65~75℃ / 25m`, cooler: `[04]`, filler: `[05]` };
+            texts[2].textContent = k === nodeKey ? `${labelMap[k]} 선택됨` : labelMap[k];
+            texts[2].setAttribute('fill', k === nodeKey ? cssVar('--primary') : cssVar('--on-surface-variant'));
+          }
+        }
+      });
+
+      const elCode = document.getElementById('node-code');
+      const elZone = document.getElementById('node-zone-tag');
+      const elTitle = document.getElementById('node-title');
+      const elDesc = document.getElementById('node-desc');
+      const elHazard = document.getElementById('node-hazard');
+      const elMap = document.getElementById('node-sensor-map');
+      const elCrit = document.getElementById('node-criteria');
+
+      if (elCode) elCode.textContent = data.code;
+      if (elZone) elZone.textContent = data.zone;
+      if (elTitle) elTitle.textContent = data.title;
+      if (elDesc) elDesc.textContent = data.desc;
+      if (elHazard) elHazard.textContent = data.hazard;
+      if (elMap) elMap.textContent = data.sensorMap;
+      if (elCrit) elCrit.textContent = data.criteria;
+    }
+
+    // 4. Part 3 CIP 5-Stage Simulator & Chart.js
+    const MINUTES = Array.from({ length: 36 }, function(_, i) { return i; });
