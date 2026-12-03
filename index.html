@@ -998,3 +998,456 @@ body{margin:0;padding:24px;background:var(--surface-container-low)}.simulator-sh
 
     // 4. Part 3 CIP 5-Stage Simulator & Chart.js
     const MINUTES = Array.from({ length: 36 }, function(_, i) { return i; });
+    function buildScenarioSeries(scenario) {
+      // Stages:
+      // 0..5: Pre-rinse
+      // 6..17: Caustic (NaOH)
+      // 18..21: Mid-rinse
+      // 22..28: Acid (HNO3/H3PO4)
+      // 29..35: Final rinse
+      const flow = [];
+      const cond = [];
+      const temp = [];
+
+      for (let m = 0; m <= 35; m++) {
+        let f = 1.80;
+        let c = 0.35;
+        let t = 22.0;
+
+        if (m <= 5) {
+          f = 1.75 + Math.sin(m) * 0.04;
+          c = 0.38 - m * 0.01;
+          t = 32 + m * 2.0;
+        } else if (m <= 17) {
+          f = 1.82 + Math.cos(m * 0.6) * 0.03;
+          c = m === 6 ? 28.0 : (m === 7 ? 48.0 : 54.5 + Math.sin(m) * 1.2);
+          t = m === 6 ? 56.0 : 71.0 + Math.sin(m * 0.5) * 0.8;
+        } else if (m <= 21) {
+          f = 1.78 + Math.sin(m) * 0.03;
+          c = Math.max(0.45, 54 * Math.exp(-(m - 17) * 1.25));
+          t = Math.max(38, 70 - (m - 17) * 8.0);
+        } else if (m <= 28) {
+          f = 1.81 + Math.sin(m * 0.7) * 0.03;
+          c = m === 22 ? 19.0 : 34.0 + Math.cos(m) * 0.9;
+          t = m === 22 ? 48.0 : 60.5 + Math.sin(m) * 0.6;
+        } else {
+          f = 1.79 + Math.cos(m) * 0.02;
+          c = Math.max(0.32, 34 * Math.exp(-(m - 28) * 0.98));
+          t = Math.max(24, 58 - (m - 28) * 5.2);
+        }
+
+        // Fault Injections
+        if (scenario === 'low_conc' && m >= 7 && m <= 17) {
+          c = 26.5 + Math.sin(m) * 0.8; // Below 45 mS/cm threshold
+        }
+        if (scenario === 'low_flow' && m >= 8 && m <= 16) {
+          f = 0.98 + Math.sin(m) * 0.05; // Below 1.5 m/s turbulent threshold
+        }
+        if (scenario === 'residual' && m >= 29) {
+          c = Math.max(2.65, 34 * Math.exp(-(m - 28) * 0.45)); // Fails to drop <= 0.5 mS/cm
+        }
+
+        flow.push(Number(f.toFixed(2)));
+        cond.push(Number(c.toFixed(2)));
+        temp.push(Number(t.toFixed(1)));
+      }
+      return { flow: flow, cond: cond, temp: temp };
+    }
+
+    let currentScenario = 'normal';
+    let currentMinute = 12;
+    let simTimer = null;
+    let cipChart = null;
+
+    function getStageInfo(m) {
+      if (m <= 5) return { idx: 1, name: `1단계: 예비수세 (Pre-rinse)` };
+      if (m <= 17) return { idx: 2, name: `2단계: 알칼리 세정 (NaOH)` };
+      if (m <= 21) return { idx: 3, name: `3단계: 중간수세 (Mid-rinse)` };
+      if (m <= 28) return { idx: 4, name: `4단계: 산 세정 (HNO₃/H₃PO₄)` };
+      return { idx: 5, name: `5단계: 최종수세·잔류검증 (Final)` };
+    }
+
+    function computeEstimatedPH(m, c) {
+      if (m >= 6 && m <= 17) {
+        return c > 40 ? `pH 12.8` : `pH 11.1`;
+      }
+      if (m >= 22 && m <= 28) {
+        return `pH 1.9`;
+      }
+      if (c > 1.5) return `pH 3.8 (산 잔류)`;
+      if (c > 0.5) return `pH 5.6 (미세 잔류)`;
+      return `pH 7.0 (적합)`;
+    }
+
+    function evaluateMinute(scenario, m, f, c, t) {
+      if (f < 1.5) {
+        return {
+          pass: false,
+          tag: `이탈 (FLOW LOW)`,
+          title: `순환 유속 미달 경보 (< 1.5 m/s)`,
+          desc: `초음파 유량계 측정 유속 ${f} m/s로 난류 형성 기준(1.5 m/s)에 미달했습니다. 펌프 공동현상 또는 여과망 막힘 점검이 필요합니다.`
+        };
+      }
+      if (m >= 8 && m <= 17 && c < 45) {
+        return {
+          pass: false,
+          tag: `이탈 (CONC LOW)`,
+          title: `가성소다(NaOH) 희석 농도 미달`,
+          desc: `알칼리 세정 구간 전도도가 ${c} mS/cm로 목표 범위(45~65 mS/cm) 미만입니다. 원액 정량 펌프 보충 및 재살균이 필요합니다.`
+        };
+      }
+      if (m >= 32 && c > 0.5) {
+        return {
+          pass: false,
+          tag: `이탈 (RESIDUAL)`,
+          title: `최종수세 세제 잔류 경보 (> 0.5 mS/cm)`,
+          desc: `최종 헹굼 종료 구간 전도도가 ${c} mS/cm로 pH 6~8 기준치(≤0.5 mS/cm)를 초과했습니다. 충전기 가동 인터록이 작동하며 추가 헹굼이 필요합니다.`
+        };
+      }
+      return {
+        pass: true,
+        tag: `적합 (PASS)`,
+        title: `정상 구간 운전 중`,
+        desc: `유속(${f} m/s), 전기전도도(${c} mS/cm), 온도(${t} ℃)가 해당 CIP 단계의 관리기준 내에서 안정적으로 유지되고 있습니다.`
+      };
+    }
+
+    function updateHaccpPreview(scenario) {
+      const tag = document.getElementById('haccp-batch-tag');
+      const tbody = document.getElementById('haccp-cip-tbody');
+      const caBox = document.getElementById('haccp-ca-box');
+      const caTitle = document.getElementById('haccp-ca-title');
+      const caInterlock = document.getElementById('haccp-ca-interlock');
+      const caBody = document.getElementById('haccp-ca-body');
+      if (!tag || !tbody || !caBox || !caTitle || !caInterlock || !caBody) return;
+
+      if (scenario === 'normal') {
+        tag.className = 'tag tag-pass';
+        tag.textContent = `배치 #20261202-01 · 최종 판정 적합(○)`;
+        tbody.innerHTML = `
+          <tr>
+            <td>CIP 자동점검</td>
+            <td>살균기 #1 · 충진라인</td>
+            <td class="num-col">17:10 – 17:45 (35m)</td>
+            <td>예비수세 → NaOH(54.5 mS/cm, 71℃, 1.82 m/s) → 중간수세 → 산(34.0 mS/cm, 60.5℃) → 최종수세</td>
+            <td>최종 전도도 <code>0.34 mS/cm</code> (pH 7.0 등가)</td>
+            <td><span class="tag tag-pass">적합 (○)</span></td>
+          </tr>
+        `;
+        caBox.className = 'notice notice-pass';
+        caTitle.textContent = `9. 부적합관리 및 개선조치 사항 — 이탈 내역 없음`;
+        caInterlock.textContent = `LINE INTERLOCK: 해제 (충전 공정 가동 가능)`;
+        caBody.textContent = `모든 5단계 CIP 한계기준이 충족되어 별도의 부적합 개선조치가 발생하지 않았습니다. 전자결재(작성: 자동 / 검토: 생산팀장 / 승인: HACCP팀장)로 즉시 이관됩니다.`;
+      } else if (scenario === 'residual') {
+        tag.className = 'tag tag-fail';
+        tag.textContent = `배치 #20261202-02 · 최종 판정 부적합(×)`;
+        tbody.innerHTML = `
+          <tr>
+            <td>CIP 자동점검</td>
+            <td>충전기 · 회수라인</td>
+            <td class="num-col">17:10 – 17:45 (35m)</td>
+            <td>예비수세 → NaOH(54.5 mS/cm) → 중간수세 → 산(34.0 mS/cm) → 최종수세 <strong>[잔류 초과]</strong></td>
+            <td>최종 전도도 <code>2.65 mS/cm</code> (기준 ≤0.5 초과)</td>
+            <td><span class="tag tag-fail">부적합 (×)</span></td>
+          </tr>
+        `;
+        caBox.className = 'notice notice-fail';
+        caTitle.textContent = `9. 부적합관리 및 개선조치 사항 — 세척제 잔류(C) 자동 경보 발생`;
+        caInterlock.textContent = `LINE INTERLOCK: 잠금 (충전 밸브 차단 유지)`;
+        caBody.textContent = `[자동 생성 초안] 1) 원인: 최종수세 35분 시점 회수단 전기전도도 2.65 mS/cm 검출(산 세제 잔류 추정). 2) 조치: 추가 정제수 헹굼 10분 자동 연장 및 0.40 mS/cm 이하 120초 유지 확인 후 잠금 해제. 3) 재발방지: 배수 밸브 개도 점검.`;
+      } else if (scenario === 'low_conc') {
+        tag.className = 'tag tag-fail';
+        tag.textContent = `배치 #20261202-03 · 최종 판정 부적합(×)`;
+        tbody.innerHTML = `
+          <tr>
+            <td>CIP 자동점검</td>
+            <td>살균기 #1 (CCP-1B)</td>
+            <td class="num-col">17:10 – 17:45 (35m)</td>
+            <td>예비수세 → NaOH <strong>26.5 mS/cm (기준 45↑ 미달)</strong> → 중간수세 → 산 → 최종수세</td>
+            <td>최종 전도도 <code>0.34 mS/cm</code> (세척력 불충분)</td>
+            <td><span class="tag tag-fail">부적합 (×)</span></td>
+          </tr>
+        `;
+        caBox.className = 'notice notice-fail';
+        caTitle.textContent = `9. 부적합관리 및 개선조치 사항 — 알칼리 농도 미달 경보`;
+        caInterlock.textContent = `LINE INTERLOCK: 잠금 (재세척 완료 전 생산 불가)`;
+        caBody.textContent = `[자동 생성 초안] 1) 원인: 알칼리 세정 구간 전도도 26.5 mS/cm로 가성소다 희석비율 미달. 2) 조치: 약품 탱크 잔량 확인 및 정량 펌프 보충 후 2단계부터 재가동. 3) 재발방지: 약품 탱크 레벨 센서 임계치 사전 알림 연동.`;
+      } else {
+        tag.className = 'tag tag-fail';
+        tag.textContent = `배치 #20261202-04 · 최종 판정 부적합(×)`;
+        tbody.innerHTML = `
+          <tr>
+            <td>CIP 자동점검</td>
+            <td>균질기 · 순환라인</td>
+            <td class="num-col">17:10 – 17:45 (35m)</td>
+            <td>예비수세 → NaOH <strong>유속 0.98 m/s (기준 1.5↑ 미달)</strong> → 중간수세 → 산 → 최종수세</td>
+            <td>최종 전도도 <code>0.34 mS/cm</code> (물리 세척력 미달)</td>
+            <td><span class="tag tag-fail">부적합 (×)</span></td>
+          </tr>
+        `;
+        caBox.className = 'notice notice-fail';
+        caTitle.textContent = `9. 부적합관리 및 개선조치 사항 — 순환 유속 저하 경보`;
+        caInterlock.textContent = `LINE INTERLOCK: 잠금 (유량 정상화 후 재세척 필요)`;
+        caBody.textContent = `[자동 생성 초안] 1) 원인: 초음파 유량계 측정 유속 0.98 m/s로 난류 기준 미달. 2) 조치: CIP 여과망 이물 점검 및 순환펌프 인버터 점검 후 전 공정 재실시. 3) 재발방지: 설비이력대장 정비 기록 등록.`;
+      }
+    }
+
+    function renderSimFrame() {
+      const data = buildScenarioSeries(currentScenario);
+      const m = Math.max(0, Math.min(35, Math.round(Number(currentMinute) || 0)));
+      const f = typeof data.flow[m] === 'number' ? data.flow[m] : 0;
+      const c = typeof data.cond[m] === 'number' ? data.cond[m] : 0;
+      const t = typeof data.temp[m] === 'number' ? data.temp[m] : 0;
+      const stage = getStageInfo(m);
+      const evalRes = evaluateMinute(currentScenario, m, f, c, t);
+      const phEst = computeEstimatedPH(m, c);
+
+      const elMin = document.getElementById('sim-min-label');
+      const elStage = document.getElementById('sim-stage-name');
+      const elFlow = document.getElementById('sim-flow-val');
+      const elCond = document.getElementById('sim-cond-val');
+      const elTemp = document.getElementById('sim-temp-val');
+      const elTag = document.getElementById('sim-status-tag');
+      const elPh = document.getElementById('sim-ph-val');
+      const elAlertBox = document.getElementById('sim-alert-box');
+      const elAlertTitle = document.getElementById('sim-alert-title');
+      const elAlertDesc = document.getElementById('sim-alert-desc');
+
+      if (elMin) elMin.textContent = `${m}분 / 35분`;
+      if (elStage) elStage.textContent = stage.name;
+      if (elFlow) elFlow.textContent = `${f.toFixed(2)} m/s`;
+      if (elCond) elCond.textContent = `${c.toFixed(2)} mS/cm`;
+      if (elTemp) elTemp.textContent = `${t.toFixed(1)} ℃`;
+      if (elPh) elPh.textContent = phEst;
+
+      if (elTag) {
+        elTag.className = evalRes.pass ? 'tag tag-pass' : 'tag tag-fail';
+        elTag.textContent = evalRes.tag;
+      }
+      if (elAlertBox) {
+        elAlertBox.className = evalRes.pass ? 'notice notice-pass' : 'notice notice-fail';
+      }
+      if (elAlertTitle) elAlertTitle.textContent = evalRes.title;
+      if (elAlertDesc) elAlertDesc.textContent = evalRes.desc;
+
+      if (cipChart) {
+        const pointRadii = MINUTES.map(function(idx) { return idx === m ? 6 : 0; });
+        cipChart.data.datasets[0].data = data.cond;
+        cipChart.data.datasets[0].pointRadius = pointRadii;
+        cipChart.data.datasets[1].data = data.temp;
+        cipChart.data.datasets[1].pointRadius = pointRadii;
+        cipChart.data.datasets[2].data = data.flow;
+        cipChart.data.datasets[2].pointRadius = pointRadii;
+        cipChart.update('none');
+      }
+    }
+
+    function setSimScenario(scenario) {
+      currentScenario = scenario;
+      const map = {
+        normal: 'preset-normal',
+        low_conc: 'preset-low-conc',
+        low_flow: 'preset-low-flow',
+        residual: 'preset-residual'
+      };
+      Object.keys(map).forEach(function(k) {
+        const btn = document.getElementById(map[k]);
+        if (btn) btn.classList.toggle('is-active', k === scenario);
+      });
+
+      // Jump to the most illustrative minute when user picks a fault preset
+      if (scenario === 'low_conc' || scenario === 'low_flow') {
+        currentMinute = 12;
+      } else if (scenario === 'residual') {
+        currentMinute = 34;
+      } else {
+        currentMinute = 12;
+      }
+
+      const slider = document.getElementById('sim-time-slider');
+      const num = document.getElementById('sim-time-num');
+      if (slider) slider.value = currentMinute;
+      if (num) num.value = currentMinute;
+
+      updateHaccpPreview(scenario);
+      renderSimFrame();
+    }
+
+    function syncSimFromSlider(val) {
+      const parsed = Math.max(0, Math.min(35, Math.round(Number(val) || 0)));
+      currentMinute = parsed;
+      const num = document.getElementById('sim-time-num');
+      if (num) num.value = parsed;
+      renderSimFrame();
+    }
+
+    function syncSimFromNumber(val) {
+      const parsed = Math.max(0, Math.min(35, Math.round(Number(val) || 0)));
+      currentMinute = parsed;
+      const slider = document.getElementById('sim-time-slider');
+      if (slider) slider.value = parsed;
+      renderSimFrame();
+    }
+
+    function jumpSimMinute(m) {
+      const parsed = Math.max(0, Math.min(35, Math.round(Number(m) || 0)));
+      currentMinute = parsed;
+      const slider = document.getElementById('sim-time-slider');
+      const num = document.getElementById('sim-time-num');
+      if (slider) slider.value = parsed;
+      if (num) num.value = parsed;
+      renderSimFrame();
+    }
+
+    function toggleSimPlay() {
+      const btn = document.getElementById('sim-play-btn');
+      if (!btn) return;
+      if (simTimer) {
+        clearInterval(simTimer);
+        simTimer = null;
+        btn.innerHTML = `<i data-lucide="play" aria-hidden="true"></i><span>시뮬레이션 재생</span>`;
+        if (window.lucide) lucide.createIcons();
+      } else {
+        btn.innerHTML = `<i data-lucide="pause" aria-hidden="true"></i><span>재생 일시정지</span>`;
+        if (window.lucide) lucide.createIcons();
+        simTimer = setInterval(function() {
+          currentMinute = (currentMinute + 1) % 36;
+          const slider = document.getElementById('sim-time-slider');
+          const num = document.getElementById('sim-time-num');
+          if (slider) slider.value = currentMinute;
+          if (num) num.value = currentMinute;
+          renderSimFrame();
+        }, 450);
+      }
+    }
+
+    function initChart() {
+      const canvas = document.getElementById('cipChart');
+      if (!canvas || !window.Chart) return;
+      const ctx = canvas.getContext('2d');
+      const initial = buildScenarioSeries('normal');
+
+      const c1 = cssVar('--data-1');
+      const c2 = cssVar('--data-2');
+      const c3 = cssVar('--data-3');
+      const cGrid = cssVar('--outline-variant');
+      const cText = cssVar('--on-surface-variant');
+      const cInk = cssVar('--on-surface');
+
+      cipChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: MINUTES.map(function(m) { return `${m}m`; }),
+          datasets: [
+            {
+              label: `전기전도도 (mS/cm)`,
+              data: initial.cond,
+              borderColor: c1,
+              backgroundColor: c1,
+              borderWidth: 2,
+              tension: 0.15,
+              yAxisID: 'y',
+              pointRadius: 0,
+              pointHoverRadius: 5
+            },
+            {
+              label: `온도 (℃)`,
+              data: initial.temp,
+              borderColor: c2,
+              backgroundColor: c2,
+              borderWidth: 2,
+              tension: 0.15,
+              yAxisID: 'y',
+              pointRadius: 0,
+              pointHoverRadius: 5
+            },
+            {
+              label: `초음파 유속 (m/s)`,
+              data: initial.flow,
+              borderColor: c3,
+              backgroundColor: c3,
+              borderWidth: 2,
+              borderDash: [4, 2],
+              tension: 0.15,
+              yAxisID: 'y1',
+              pointRadius: 0,
+              pointHoverRadius: 5
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: {
+              position: 'top',
+              align: 'start',
+              labels: {
+                boxWidth: 12,
+                boxHeight: 12,
+                color: cInk,
+                font: { family: `IBM Plex Mono, Noto Sans KR, monospace`, size: 12 }
+              }
+            },
+            tooltip: {
+              backgroundColor: cssVar('--background'),
+              titleColor: cInk,
+              bodyColor: cInk,
+              borderColor: cGrid,
+              borderWidth: 1,
+              cornerRadius: 0,
+              titleFont: { family: `IBM Plex Mono, Noto Sans KR, monospace` },
+              bodyFont: { family: `IBM Plex Mono, Noto Sans KR, monospace` }
+            }
+          },
+          scales: {
+            x: {
+              grid: { color: cGrid },
+              ticks: {
+                color: cText,
+                font: { family: `IBM Plex Mono, monospace`, size: 11 }
+              }
+            },
+            y: {
+              type: 'linear',
+              position: 'left',
+              min: 0,
+              max: 85,
+              title: {
+                display: true,
+                text: `mS/cm · ℃`,
+                color: cText,
+                font: { family: `IBM Plex Mono, monospace`, size: 11 }
+              },
+              grid: { color: cGrid },
+              ticks: {
+                color: cText,
+                font: { family: `IBM Plex Mono, monospace`, size: 11 }
+              }
+            },
+            y1: {
+              type: 'linear',
+              position: 'right',
+              min: 0,
+              max: 3.0,
+              title: {
+                display: true,
+                text: `유속 (m/s)`,
+                color: c3,
+                font: { family: `IBM Plex Mono, monospace`, size: 11 }
+              },
+              grid: { drawOnChartArea: false },
+              ticks: {
+                color: c3,
+                font: { family: `IBM Plex Mono, monospace`, size: 11 }
+              }
+            }
+          }
+        }
+      });
+    }
+
+
+document.addEventListener('DOMContentLoaded',function(){if(window.lucide)lucide.createIcons();initChart();renderSimFrame();});
+</script></body></html>
